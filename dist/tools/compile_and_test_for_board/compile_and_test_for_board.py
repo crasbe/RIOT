@@ -323,6 +323,17 @@ class RIOTApplication:
         self.logger.info("Board supported: %s", supported)
         return supported
 
+    def toolchain_is_supported(self):
+        """Check if the selected TOOLCHAIN is supported by the application."""
+        try:
+            self.make(["check-toolchain-supported"])
+        except subprocess.CalledProcessError:
+            supported = False
+        else:
+            supported = True
+        self.logger.info("Toolchain supported: %s", supported)
+        return supported
+
     def board_has_enough_memory(self):
         """Return if current board has enough memory."""
         cmd = ["info-debug-variable-BOARD_INSUFFICIENT_MEMORY"]
@@ -420,6 +431,11 @@ class RIOTApplication:
         if not self.board_is_supported(jobs):
             create_directory(self.resultdir, clean=True)
             self._skip("not_supported", "Board not supported")
+            return
+
+        if not self.toolchain_is_supported():
+            create_directory(self.resultdir, clean=True)
+            self._skip("toolchain_not_supported", "Toolchain not supported")
             return
 
         if not self.board_has_enough_memory():
