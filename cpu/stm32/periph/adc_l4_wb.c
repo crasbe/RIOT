@@ -104,6 +104,9 @@ static inline void done(adc_t line)
     mutex_unlock(&locks[adc_config[line].dev]);
 }
 
+#if defined(CPU_LINE_STM32L486xx) || defined(CPU_LINE_STM32L485xx) || \
+    defined(CPU_LINE_STM32L476xx) || defined(CPU_LINE_STM32L475xx) || \
+    defined(CPU_LINE_STM32L471xx)
 /**
  * @brief   Extract the port base address from the given pin identifier
  */
@@ -119,6 +122,7 @@ static inline int _pin_num(gpio_t pin)
 {
     return (pin & 0x0f);
 }
+#endif
 
 int adc_init(adc_t line)
 {
