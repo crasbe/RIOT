@@ -115,21 +115,23 @@ static inline DMA_TypeDef *dma_base(int stream)
 #endif
 }
 
-#if CPU_FAM_STM32F0 || CPU_FAM_STM32F3
+#if defined(DMA_CSELR_C1S) || defined(DMA1_CSELR_DEFAULT)
+#  if CPU_FAM_STM32F0 || CPU_FAM_STM32F3
 static inline DMA_TypeDef *dma_req(int stream_n)
 {
     return dma_base(stream_n);
 }
-#elif CPU_FAM_STM32L0 || CPU_FAM_STM32L4 || CPU_FAM_STM32G0 || CPU_FAM_STM32C0
+#  elif CPU_FAM_STM32L0 || CPU_FAM_STM32L4 || CPU_FAM_STM32G0 || CPU_FAM_STM32C0
 static inline DMA_Request_TypeDef *dma_req(int stream_n)
 {
-#ifdef DMA2
+#    ifdef DMA2
     return (stream_n < 7) ? DMA1_CSELR : DMA2_CSELR;
-#else
+#    else
     (void)stream_n;
     return DMA1_CSELR;
-#endif
+#    endif
 }
+#  endif
 #endif
 
 #if CPU_FAM_STM32H7
