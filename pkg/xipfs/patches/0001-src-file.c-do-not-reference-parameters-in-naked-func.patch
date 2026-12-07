@@ -1,0 +1,39 @@
+From 099f3be6bfbc053808d6674fa5389db4c9166472 Mon Sep 17 00:00:00 2001
+From: crasbe <crasbe@gmail.com>
+Date: Mon, 7 Dec 2026 01:05:20 +0000
+Subject: [PATCH] src/file.c: do not reference parameters in naked function
+
+Naked functions may only contain basic asm statements. clang rejects the
+extended asm statement in xipfs_exec_exit(). The status is already in r0
+due to the calling convention, so the move is not needed.
+---
+ src/file.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/file.c b/src/file.c
+index 5b39c8b..d0dc4f3 100644
+--- a/src/file.c
++++ b/src/file.c
+@@ -397,16 +397,16 @@ char *xipfs_infos_file = "/.xipfs_infos";
+  */
+ /* TODO: Move this function into board-specific functions */
+ void NAKED
+-xipfs_exec_exit(int status)
++xipfs_exec_exit(int status UNUSED)
+ {
+ #if XIPFS_HAS_ARM_EXEC
++    /* status is already in r0, as the calling convention demands, so there
++     * is no need to reference it: naked functions may only contain basic asm */
+     __asm__ volatile
+     (
+-        " mov r0, %0                \n"
+         " ldr r4, =_exec_curr_stack \n"
+         " ldr sp, [r4]              \n"
+         " pop {r4-r11, pc}          \n"
+-        ::"r"(status):"r0"
+     );
+ #else /* XIPFS_HAS_ARM_EXEC */
+ 
+-- 
+2.53.0
+
