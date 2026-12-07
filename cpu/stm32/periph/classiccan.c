@@ -558,15 +558,12 @@ static inline CAN_TypeDef *get_master(can_t *dev)
 #endif
 }
 
+#if CANDEV_STM32_CHAN_NUMOF > 1
 static inline int is_master(can_t *dev)
 {
-#if CANDEV_STM32_CHAN_NUMOF == 1
-    (void)dev;
-    return 1;
-#else
     return dev->conf->can_master == dev->conf->can;
-#endif
 }
+#endif
 
 static void _wkup_cb(void *arg)
 {
