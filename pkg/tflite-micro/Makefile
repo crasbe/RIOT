@@ -10,6 +10,7 @@ CFLAGS += -Wno-cast-align
 CFLAGS += -Wno-maybe-uninitialized
 CFLAGS += -Wno-pedantic
 CFLAGS += -Wno-unused-parameter
+CFLAGS += -Wno-format-nonliteral
 
 TFLITE_MODULES := \
     tflite-c \
