@@ -13,7 +13,7 @@ export RIOT_CFLAGS=$(CFLAGS)
 all: $(BINDIR)/xipfs.a
 
 $(BINDIR)/xipfs.a:
-	$(QQ)"$(MAKE)" -C $(PKG_SOURCE_DIR)
+	$(QQ)"$(MAKE)" -C $(PKG_SOURCE_DIR) CC="$(CC)" AR="$(AR)"
 	cp $(PKG_SOURCE_DIR)/$(BOARD)/xipfs.a $@
 
 .PHONY: $(BINDIR)/xipfs.a
