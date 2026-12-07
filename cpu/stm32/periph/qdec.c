@@ -189,6 +189,8 @@ void qdec_stop(qdec_t qdec)
     dev(qdec)->CR1 &= ~TIM_CR1_CEN;
 }
 
+#if defined(QDEC_0_ISR) || defined(QDEC_1_ISR) || defined(QDEC_2_ISR) || \
+    defined(QDEC_3_ISR) || defined(QDEC_4_ISR)
 static inline void irq_handler(qdec_t qdec)
 {
     uint32_t status = (dev(qdec)->SR & dev(qdec)->DIER);
@@ -199,6 +201,7 @@ static inline void irq_handler(qdec_t qdec)
     }
     cortexm_isr_end();
 }
+#endif
 
 #ifdef QDEC_0_ISR
 void QDEC_0_ISR(void)
