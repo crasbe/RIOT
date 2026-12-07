@@ -1,0 +1,93 @@
+From 6a8ebf1f67afdef9b6fbc0ec6e672346ccead26d Mon Sep 17 00:00:00 2001
+From: crasbe <crasbe@gmail.com>
+Date: Mon, 7 Dec 2026 01:39:00 +0000
+Subject: [PATCH] core/iwasm/common/arch: use unified syntax for Thumb
+ invokeNative
+
+Clang's integrated assembler only supports the unified assembler
+syntax. Switch to unified syntax and use the flag setting instruction
+variants explicitly, which is what GNU as emits for the divided syntax.
+---
+ core/iwasm/common/arch/invokeNative_thumb.s | 31 +++++++++++----------
+ 1 file changed, 16 insertions(+), 15 deletions(-)
+
+diff --git a/core/iwasm/common/arch/invokeNative_thumb.s b/core/iwasm/common/arch/invokeNative_thumb.s
+index 3669fe77e..92d4c18a3 100644
+--- a/core/iwasm/common/arch/invokeNative_thumb.s
++++ b/core/iwasm/common/arch/invokeNative_thumb.s
+@@ -3,6 +3,7 @@
+  * SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+  */
+         .text
++        .syntax unified
+         .align  2
+ #ifndef BH_PLATFORM_DARWIN
+         .globl invokeNative
+@@ -31,38 +32,38 @@ _invokeNative:
+         cmp     r5, #1          /* at least one argument required: exec_env */
+         blt     return
+ 
+-        mov     r6, #0          /* increased stack size */
++        movs    r6, #0          /* increased stack size */
+ 
+         ldr     r0, [r4]        /* r0 = argv[0] = exec_env */
+-        add     r4, r4, #4      /* r4 += 4 */
++        adds    r4, r4, #4      /* r4 += 4 */
+         cmp     r5, #1
+         beq     call_func
+ 
+         ldr     r1, [r4]        /* r1 = argv[1] */
+-        add     r4, r4, #4
++        adds    r4, r4, #4
+         cmp     r5, #2
+         beq     call_func
+ 
+         ldr     r2, [r4]        /* r2 = argv[2] */
+-        add     r4, r4, #4
++        adds    r4, r4, #4
+         cmp     r5, #3
+         beq     call_func
+ 
+         ldr     r3, [r4]        /* r3 = argv[3] */
+-        add     r4, r4, #4
++        adds    r4, r4, #4
+         cmp     r5, #4
+         beq     call_func
+ 
+-        sub    r5, r5, #4       /* argc -= 4, now we have r0 ~ r3 */
++        subs   r5, r5, #4       /* argc -= 4, now we have r0 ~ r3 */
+ 
+         /* Ensure address is 8 byte aligned */
+-        lsl     r6, r5, #2      /* r6 = argc * 4 */
+-        mov     r7, #7
+-        add     r6, r6, r7      /* r6 = (r6 + 7) & ~7 */
+-        bic     r6, r6, r7
+-        add     r6, r6, #4      /* +4 because odd(5) registers are in stack */
++        lsls    r6, r5, #2      /* r6 = argc * 4 */
++        movs    r7, #7
++        adds    r6, r6, r7      /* r6 = (r6 + 7) & ~7 */
++        bics    r6, r6, r7
++        adds    r6, r6, #4      /* +4 because odd(5) registers are in stack */
+         mov     r7, sp
+-        sub     r7, r7, r6      /* reserved stack space for left arguments */
++        subs    r7, r7, r6      /* reserved stack space for left arguments */
+         mov     sp, r7
+ 
+         mov     lr, r2          /* save r2 */
+@@ -70,10 +71,10 @@ loop_args:                      /* copy left arguments to stack */
+         cmp     r5, #0
+         beq     call_func1
+         ldr     r2, [r4]
+-        add     r4, r4, #4
++        adds    r4, r4, #4
+         str     r2, [r7]
+-        add     r7, r7, #4
+-        sub     r5, r5, #1
++        adds    r7, r7, #4
++        subs    r5, r5, #1
+         b       loop_args
+ 
+ call_func1:
+-- 
+2.53.0
+
