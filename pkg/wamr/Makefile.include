@@ -7,7 +7,8 @@ IWASM_INCLUDES += ${IWASM_ROOT}/include \
                    ${SHARED_LIB_ROOT}/platform/riot \
                    #
 
-INCLUDES += $(addprefix -I,${IWASM_INCLUDES})
+# Using -isystem instead of -I to prevent warnings for the package headers
+INCLUDES += $(addprefix -isystem,${IWASM_INCLUDES})
 
 ARCHIVES += $(BINDIR)/libwamr.a
 
