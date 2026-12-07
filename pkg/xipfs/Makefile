@@ -7,6 +7,12 @@ include $(RIOTBASE)/pkg/pkg.mk
 
 CFLAGS += -DXIPFS_ENABLE_SAFE_EXEC_SUPPORT
 
+ifeq (llvm,$(TOOLCHAIN))
+  # vendor code: clang additionally warns about unused static functions and
+  # about format specifiers for uint32_t, which is unsigned int with clang
+  CFLAGS += -Wno-unused-function -Wno-format
+endif
+
 export RIOT_INCLUDES=$(INCLUDES)
 export RIOT_CFLAGS=$(CFLAGS)
 
