@@ -214,7 +214,7 @@ static void _continue_reading(netdev_tap_t *dev)
         extern int _signal_pipe_fd[2];
         extern ssize_t (*real_write)(int fd, const void * buf, size_t count);
         real_write(_signal_pipe_fd[1], &sig, sizeof(int));
-        _native_pending_signals++;
+        _native_pending_signals_inc();
         DEBUG("netdev_tap: sigpend++\n");
     }
     else {

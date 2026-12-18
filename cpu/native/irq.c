@@ -31,17 +31,46 @@
 #include "debug.h"
 #define DEBUG_IRQ(...) DEBUG("[native] IRQ: " __VA_ARGS__)
 
+#if IS_USED(MODULE_CORE_SMP)
+volatile bool _native_interrupts_enabled_core[SMP_CORE_NUMOF];
+volatile int _native_in_isr_core[SMP_CORE_NUMOF];
+
+/* With core_smp, this file implements the interrupt control of a single core,
+ * core/smp.c builds irq_disable() and friends on top of it. */
+#  define IRQ_FN(name)  irq_local_##name
+#else
 volatile bool _native_interrupts_enabled = false;
 volatile int _native_in_isr;
+
+#  define IRQ_FN(name)  irq_##name
+#endif
 __thread volatile int _native_pending_syscalls;
 
 sigset_t _native_sig_set;
+#if IS_USED(MODULE_CORE_SMP)
+/* Peripheral interrupts are handled by core 0 only, just like on hardware
+ * where drivers enable their interrupts on the core they run on. Interrupt
+ * service routines may rely on interrupting a thread of that core, e.g. to
+ * round-robin it with thread_yield(). Other cores only accept IPIs. */
+static sigset_t _native_sig_set_secondary;
+#endif
 static sigset_t _native_sig_set_dint;
 static sigset_t _native_sig_set_all;
 atomic_int _native_pending_signals;
 int _signal_pipe_fd[2];
 
 static _native_callback_t _native_irq_handlers[255];
+
+/* Signals to unblock on the calling core while interrupts are enabled */
+static inline const sigset_t *_enabled_sig_set(void)
+{
+#if IS_USED(MODULE_CORE_SMP)
+    if (smp_arch_core_id() != 0) {
+        return &_native_sig_set_secondary;
+    }
+#endif
+    return &_native_sig_set;
+}
 
 void *thread_isr_stack_pointer(void)
 {
@@ -92,7 +121,7 @@ void native_print_signals(void)
 /**
  * block signals
  */
-unsigned irq_disable(void)
+unsigned IRQ_FN(disable)(void)
 {
     unsigned int prev_state;
 
@@ -119,7 +148,7 @@ unsigned irq_disable(void)
 /**
  * unblock signals
  */
-unsigned irq_enable(void)
+unsigned IRQ_FN(enable)(void)
 {
     unsigned int prev_state;
 
@@ -140,7 +169,7 @@ unsigned irq_enable(void)
     prev_state = _native_interrupts_enabled;
     _native_interrupts_enabled = true;
 
-    if (pthread_sigmask(SIG_SETMASK, &_native_sig_set, NULL) != 0) {
+    if (pthread_sigmask(SIG_SETMASK, _enabled_sig_set(), NULL) != 0) {
         errx(EXIT_FAILURE, "irq_enable: pthread_sigmask");
     }
 
@@ -156,21 +185,21 @@ unsigned irq_enable(void)
     return prev_state;
 }
 
-void irq_restore(unsigned state)
+void IRQ_FN(restore)(unsigned state)
 {
     DEBUG_IRQ("irq_restore()\n");
 
     if (state == 1) {
-        irq_enable();
+        IRQ_FN(enable)();
     }
     else {
-        irq_disable();
+        IRQ_FN(disable)();
     }
 
     return;
 }
 
-bool irq_is_enabled(void)
+bool IRQ_FN(is_enabled)(void)
 {
     return _native_interrupts_enabled;
 }
@@ -207,7 +236,7 @@ static void _native_call_sig_handlers(void)
 
     while (_native_pending_signals > 0) {
         int sig = _native_pop_sig();
-        _native_pending_signals--;
+        _native_pending_signals_dec();
 
         if (_native_irq_handlers[sig]) {
             DEBUG_IRQ("call sig handlers: calling interrupt handler for %i\n", sig);
@@ -235,19 +264,30 @@ void _native_isr_run(bool in_signal_handler)
     _native_interrupts_enabled = false;
     _native_in_isr = 1;
 
+#if IS_USED(MODULE_CORE_SMP)
+    /* exclude code running with irq_disable() on other cores. If this
+     * results in a context switch, the next thread on this core releases
+     * the lock, and this thread on whatever core it resumes on. */
+    bool bkl = smp_bkl_acquire();
+#endif
+
     _native_call_sig_handlers();
 
     if (IS_USED(MODULE_CORE_THREAD) && sched_context_switch_requested()) {
         sched_run();
-        /* returns once this thread is scheduled again */
+        /* returns once this thread is scheduled again, maybe on another core */
         _native_switch_to_active();
     }
 
     _native_in_isr = 0;
     _native_interrupts_enabled = true;
 
+#if IS_USED(MODULE_CORE_SMP)
+    smp_bkl_release(bkl);
+#endif
+
     if (!in_signal_handler
-        && pthread_sigmask(SIG_SETMASK, &_native_sig_set, NULL) != 0) {
+        && pthread_sigmask(SIG_SETMASK, _enabled_sig_set(), NULL) != 0) {
         errx(EXIT_FAILURE, "_native_isr_run: pthread_sigmask");
     }
 }
@@ -257,11 +297,20 @@ void native_signal_action(int sig, siginfo_t *info, void *context)
     (void) info; /* unused at the moment */
     int saved_errno = errno;
 
-    /* save the signal */
-    if (real_write(_signal_pipe_fd[1], &sig, sizeof(int)) == -1) {
-        err(EXIT_FAILURE, "native_signal_action: real_write()");
+#if IS_USED(MODULE_CORE_SMP)
+    /* An inter-processor interrupt only carries the context switch request
+     * of this core, which is checked by _native_isr_run() and wherever
+     * pending signals are checked. Don't put it in the signal pipe, as the
+     * pipe is shared by all cores. */
+    if (sig != NATIVE_SIG_IPI)
+#endif
+    {
+        /* save the signal */
+        if (real_write(_signal_pipe_fd[1], &sig, sizeof(int)) == -1) {
+            err(EXIT_FAILURE, "native_signal_action: real_write()");
+        }
+        _native_pending_signals_inc();
     }
-    _native_pending_signals++;
 
     /* Only handle the interrupt right away if it is allowed to interrupt
      * the current thread, otherwise it will be handled on irq_enable() or
@@ -289,8 +338,9 @@ void native_signal_action(int sig, siginfo_t *info, void *context)
      * Don't assign the whole sigset_t: The libc type may be larger than the
      * one in the kernel's signal frame, which is followed by the FPU state. */
     sigset_t *mask = &((ucontext_t *)context)->uc_sigmask;
+    const sigset_t *enabled = _enabled_sig_set();
     for (int i = 1; i < NSIG; i++) {
-        if (sigismember(&_native_sig_set, i)) {
+        if (sigismember(enabled, i)) {
             sigaddset(mask, i);
         }
         else {
@@ -430,6 +480,20 @@ void native_interrupt_init(void)
         err(EXIT_FAILURE, "native_interrupt_init: sigaction");
     }
 
+#if IS_USED(MODULE_CORE_SMP)
+    /* inter-processor interrupts are enabled with interrupts, on all cores */
+    if (sigfillset(&_native_sig_set_secondary) == -1) {
+        err(EXIT_FAILURE, "native_interrupt_init: sigfillset");
+    }
+    if (sigdelset(&_native_sig_set, NATIVE_SIG_IPI) == -1
+        || sigdelset(&_native_sig_set_secondary, NATIVE_SIG_IPI) == -1) {
+        err(EXIT_FAILURE, "native_interrupt_init: sigdelset");
+    }
+    if (sigaction(NATIVE_SIG_IPI, &sa, NULL)) {
+        err(EXIT_FAILURE, "native_interrupt_init: sigaction");
+    }
+#endif
+
     _native_pending_syscalls = 0;
 
     if (real_pipe(_signal_pipe_fd) == -1) {
@@ -447,6 +511,11 @@ void native_interrupt_init(void)
         if (sigdelset(&_native_sig_set, sig) == -1) {
             err(EXIT_FAILURE, "native_interrupt_init: sigdelset");
         }
+#if IS_USED(MODULE_CORE_SMP)
+        if (sigdelset(&_native_sig_set_secondary, sig) == -1) {
+            err(EXIT_FAILURE, "native_interrupt_init: sigdelset");
+        }
+#endif
         if (sigdelset(&_native_sig_set_dint, sig) == -1) {
             err(EXIT_FAILURE, "native_interrupt_init: sigdelset");
         }

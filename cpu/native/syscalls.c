@@ -71,7 +71,7 @@ void _native_syscall_leave(void)
 
     _native_pending_syscalls_down();
     if (
-            (_native_pending_signals > 0)
+            ((_native_pending_signals > 0) || _native_switch_pending())
             && (_native_in_isr == 0)
             && (_native_pending_syscalls == 0)
             && (_native_interrupts_enabled)

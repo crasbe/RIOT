@@ -81,11 +81,18 @@ void native_cpu_init(void);
  * @{
  */
 
+#if IS_USED(MODULE_CORE_SMP) && !defined(DOXYGEN)
+extern volatile bool _native_interrupts_enabled_core[SMP_CORE_NUMOF];
+#  define _native_interrupts_enabled (_native_interrupts_enabled_core[smp_arch_core_id()])
+#else
 /**
  * @brief A boolean variable indicating whether interrupts are currently permissible
  * @private
+ *
+ * With `core_smp`, this is kept per core.
  */
 extern volatile bool _native_interrupts_enabled;
+#endif
 
 /**
  * @brief Signal set during "IRQs enabled"
@@ -104,8 +111,52 @@ extern int _signal_pipe_fd[2];
 /**
  * @brief Number of currently pending signals
  * @private
+ *
+ * Use @ref _native_pending_signals_inc and @ref _native_pending_signals_dec
+ * to modify it, as it may be modified by multiple cores with `core_smp`.
  */
 extern atomic_int _native_pending_signals;
+
+/**
+ * @brief Increment the number of pending signals
+ * @private
+ */
+static inline void _native_pending_signals_inc(void)
+{
+#if IS_USED(MODULE_CORE_SMP)
+    __atomic_fetch_add(&_native_pending_signals, 1, __ATOMIC_SEQ_CST);
+#else
+    _native_pending_signals++;
+#endif
+}
+
+/**
+ * @brief Decrement the number of pending signals
+ * @private
+ */
+static inline void _native_pending_signals_dec(void)
+{
+#if IS_USED(MODULE_CORE_SMP)
+    __atomic_fetch_sub(&_native_pending_signals, 1, __ATOMIC_SEQ_CST);
+#else
+    _native_pending_signals--;
+#endif
+}
+
+/**
+ * @brief Check if another core requested a context switch on this core
+ * @private
+ *
+ * Always false without `core_smp`.
+ */
+static inline bool _native_switch_pending(void)
+{
+#if IS_USED(MODULE_CORE_SMP)
+    return sched_context_switch_requested();
+#else
+    return false;
+#endif
+}
 
 /**
  * @brief Registers signal handlers for the native CPU
@@ -206,10 +257,17 @@ void _native_init_syscalls(void);
  * @{
  */
 
+#if IS_USED(MODULE_CORE_SMP) && !defined(DOXYGEN)
+extern volatile int _native_in_isr_core[SMP_CORE_NUMOF];
+#  define _native_in_isr (_native_in_isr_core[smp_arch_core_id()])
+#else
 /**
  * @brief A boolean variable indicating whether program execution currently takes place in an ISR context
+ *
+ * With `core_smp`, this is kept per core.
  */
 extern volatile int _native_in_isr;
+#endif
 
 /**
  * @brief Checks whether the calling host thread backs the active RIOT thread
