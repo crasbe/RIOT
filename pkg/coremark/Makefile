@@ -6,5 +6,9 @@ PKG_LICENSE = Apache-2.0
 
 include $(RIOTBASE)/pkg/pkg.mk
 
+ifeq (llvm,$(TOOLCHAIN))
+  CFLAGS += -Wno-strict-prototypes
+endif
+
 all:
 	$(QQ)"$(MAKE)" -C $(PKG_SOURCE_DIR) -f $(CURDIR)/Makefile.$(PKG_NAME)
