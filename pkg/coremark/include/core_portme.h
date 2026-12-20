@@ -162,7 +162,7 @@ void portable_fini(core_portable *p);
 #if !defined(PROFILE_RUN) && !defined(PERFORMANCE_RUN) && \
     !defined(VALIDATION_RUN)
 #  if (TOTAL_DATA_SIZE == 1200) || defined(DOXYGEN)
-#    define PROFILE_RUN     1   /**< Run with profile generation paramters */
+#    define PROFILE_RUN     1   /**< Run with profile generation parameters */
 #  elif (TOTAL_DATA_SIZE == 2000) || defined(DOXYGEN)
 #    define PERFORMANCE_RUN 1   /**< Main performance benchmark */
 #  else
