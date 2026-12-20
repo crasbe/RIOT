@@ -87,17 +87,22 @@ extern "C" {
  * platforms.
  * @{
  */
-typedef int16_t     ee_s16;
-typedef uint16_t    ee_u16;
-typedef int32_t     ee_s32;
-typedef double      ee_f32;
-typedef uint8_t     ee_u8;
-typedef uint32_t    ee_u32;
-typedef uintptr_t   ee_ptr_int;
-typedef size_t      ee_size_t;
+typedef uint8_t     ee_u8;      /**< unsigned 8 bit integer */
+typedef int16_t     ee_s16;     /**< signed 16 bit integer */
+typedef uint16_t    ee_u16;     /**< unsigned 16 bit integer */
+typedef int32_t     ee_s32;     /**< signed 32 bit integer */
+typedef uint32_t    ee_u32;     /**< unsigned 32 bit integer */
+typedef double      ee_f32;     /**< 32 bit floating point */
+typedef uintptr_t   ee_ptr_int; /**< unsigned integer pointer */
+typedef size_t      ee_size_t;  /**< size data type */
 /** @} */
 
-/** @brief  Align an address to a 32 bit boundary */
+/**
+ * @brief   Align an address to a 32 bit boundary
+ *
+ * This is only used for the matrix data (16 and 32 bit integers), so 32 bit
+ * alignment is sufficient on 64 bit platforms as well.
+ */
 #define align_mem(x)    (void *)(4 + (((ee_ptr_int)(x) - 1) & ~3))
 
 /** @brief  Type returned by the timing functions (microseconds) */
@@ -110,6 +115,17 @@ typedef ee_u32 CORE_TICKS;
 
 /** @brief  Use a statically allocated memory block */
 #define MEM_METHOD      MEM_STATIC
+
+/**
+ * @brief   Memory block for the benchmark data, defined in core_main.c
+ *
+ * The block starts with the list data, which contains pointers. Upstream
+ * defines it as a plain `ee_u8` array without any alignment guarantee, which
+ * can end up at an odd address (e.g. on MSP430 or with clang). The alignment
+ * given in this prior declaration is applied to the upstream definition by
+ * GCC and clang, so the upstream sources do not need to be modified.
+ */
+extern ee_u8 static_memblk[] __attribute__((aligned(_Alignof(max_align_t))));
 
 /** @brief  Only a single context is supported */
 #define MULTITHREAD     1
@@ -145,12 +161,12 @@ void portable_fini(core_portable *p);
 
 #if !defined(PROFILE_RUN) && !defined(PERFORMANCE_RUN) && \
     !defined(VALIDATION_RUN)
-#  if (TOTAL_DATA_SIZE == 1200)
-#    define PROFILE_RUN     1
-#  elif (TOTAL_DATA_SIZE == 2000)
-#    define PERFORMANCE_RUN 1
+#  if (TOTAL_DATA_SIZE == 1200) || defined(DOXYGEN)
+#    define PROFILE_RUN     1   /**< Run with profile generation paramters */
+#  elif (TOTAL_DATA_SIZE == 2000) || defined(DOXYGEN)
+#    define PERFORMANCE_RUN 1   /**< Main performance benchmark */
 #  else
-#    define VALIDATION_RUN  1
+#    define VALIDATION_RUN  1   /**< Verify the port and compiler to prevent cheating */
 #  endif
 #endif
 
