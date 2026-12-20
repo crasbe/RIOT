@@ -52,6 +52,7 @@ static CORE_TICKS _stop_time_val;
 
 void start_time(void)
 {
+    /* ztimer_acquire() called in portable_init() */
     _start_time_val = ztimer_now(ZTIMER_USEC);
 }
 
