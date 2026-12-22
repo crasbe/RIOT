@@ -236,7 +236,7 @@ static void _native_call_sig_handlers(void)
 
     while (_native_pending_signals > 0) {
         int sig = _native_pop_sig();
-        _native_pending_signals_dec();
+        _native_pending_signals--;
 
         if (_native_irq_handlers[sig]) {
             DEBUG_IRQ("call sig handlers: calling interrupt handler for %i\n", sig);
@@ -309,7 +309,7 @@ void native_signal_action(int sig, siginfo_t *info, void *context)
         if (real_write(_signal_pipe_fd[1], &sig, sizeof(int)) == -1) {
             err(EXIT_FAILURE, "native_signal_action: real_write()");
         }
-        _native_pending_signals_inc();
+        _native_pending_signals++;
     }
 
     /* Only handle the interrupt right away if it is allowed to interrupt

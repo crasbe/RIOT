@@ -111,37 +111,8 @@ extern int _signal_pipe_fd[2];
 /**
  * @brief Number of currently pending signals
  * @private
- *
- * Use @ref _native_pending_signals_inc and @ref _native_pending_signals_dec
- * to modify it, as it may be modified by multiple cores with `core_smp`.
  */
 extern atomic_int _native_pending_signals;
-
-/**
- * @brief Increment the number of pending signals
- * @private
- */
-static inline void _native_pending_signals_inc(void)
-{
-#if IS_USED(MODULE_CORE_SMP)
-    __atomic_fetch_add(&_native_pending_signals, 1, __ATOMIC_SEQ_CST);
-#else
-    _native_pending_signals++;
-#endif
-}
-
-/**
- * @brief Decrement the number of pending signals
- * @private
- */
-static inline void _native_pending_signals_dec(void)
-{
-#if IS_USED(MODULE_CORE_SMP)
-    __atomic_fetch_sub(&_native_pending_signals, 1, __ATOMIC_SEQ_CST);
-#else
-    _native_pending_signals--;
-#endif
-}
 
 /**
  * @brief Check if another core requested a context switch on this core
