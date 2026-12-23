@@ -4,3 +4,4 @@ DIRS += $(RIOTPKG)/coremark/contrib
 
 # Pass the optional optimization flags on to the package build
 export COREMARK_CFLAGS_OPT
+export COREMARK_THREADS

@@ -10,3 +10,8 @@ CFLAGS += $(COREMARK_CFLAGS_OPT)
 COREMARK_FLAGS_STR := $(strip $(lastword $(filter -O%,$(CFLAGS))) \
                               $(filter-out -O%,$(COREMARK_CFLAGS_OPT)))
 CFLAGS += -DCOMPILER_FLAGS='"$(COREMARK_FLAGS_STR)"'
+
+# Number of parallel contexts, needs core_smp to be faster than a single one
+ifneq (,$(COREMARK_THREADS))
+  CFLAGS += -DMULTITHREAD=$(COREMARK_THREADS)
+endif

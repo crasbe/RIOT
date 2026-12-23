@@ -19,6 +19,8 @@
 
 #include "coremark.h"
 #include "core_portme.h"
+#include "mutex.h"
+#include "thread.h"
 #include "ztimer.h"
 
 /* The seeds are read from volatile variables so that the compiler cannot
@@ -41,7 +43,7 @@ volatile ee_s32 seed3_volatile = 0x8;
 volatile ee_s32 seed4_volatile = ITERATIONS;
 volatile ee_s32 seed5_volatile = 0;
 
-ee_u32 default_num_contexts = 1;
+ee_u32 default_num_contexts = MULTITHREAD;
 
 /* ZTIMER_USEC is used as time base, the ticks are microseconds. With a 32 bit
  * counter, runs of up to ~71 minutes can be measured. */
@@ -96,3 +98,43 @@ void portable_fini(core_portable *p)
 
     p->portable_id = 0;
 }
+
+#if MULTITHREAD > 1
+static char _stacks[MULTITHREAD][THREAD_STACKSIZE_DEFAULT];
+static core_results *_results[MULTITHREAD];
+static mutex_t _done[MULTITHREAD];
+
+static void *_context(void *arg)
+{
+    unsigned i = (uintptr_t)arg;
+
+    iterate(_results[i]);
+    mutex_unlock(&_done[i]);
+    return NULL;
+}
+
+ee_u8 core_start_parallel(core_results *res)
+{
+    unsigned i = 0;
+
+    while (_results[i]) {
+        i++;
+    }
+    _results[i] = res;
+    mutex_init(&_done[i]);
+    mutex_lock(&_done[i]);
+    return thread_create(_stacks[i], sizeof(_stacks[i]), THREAD_PRIORITY_MAIN + 1,
+                         THREAD_CREATE_SMP, _context, (void *)(uintptr_t)i, "coremark") < 0;
+}
+
+ee_u8 core_stop_parallel(core_results *res)
+{
+    unsigned i = 0;
+
+    while (_results[i] != res) {
+        i++;
+    }
+    mutex_lock(&_done[i]);
+    return 0;
+}
+#endif

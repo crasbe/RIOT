@@ -77,7 +77,11 @@ extern "C" {
 
 /** @brief  Location of the benchmark data */
 #ifndef MEM_LOCATION
-#  define MEM_LOCATION      "STATIC"
+#  if defined(MULTITHREAD) && (MULTITHREAD > 1)
+#    define MEM_LOCATION    "STACK"
+#  else
+#    define MEM_LOCATION    "STATIC"
+#  endif
 #endif
 
 /**
@@ -114,7 +118,11 @@ typedef ee_u32 CORE_TICKS;
 #define SEED_METHOD     SEED_VOLATILE
 
 /** @brief  Use a statically allocated memory block */
-#define MEM_METHOD      MEM_STATIC
+#if defined(MULTITHREAD) && (MULTITHREAD > 1)
+#  define MEM_METHOD    MEM_STACK
+#else
+#  define MEM_METHOD    MEM_STATIC
+#endif
 
 /**
  * @brief   Memory block for the benchmark data, defined in core_main.c
@@ -128,7 +136,11 @@ typedef ee_u32 CORE_TICKS;
 extern ee_u8 static_memblk[] __attribute__((aligned(_Alignof(max_align_t))));
 
 /** @brief  Only a single context is supported */
-#define MULTITHREAD     1
+#ifndef MULTITHREAD
+#  define MULTITHREAD   1
+#endif
+/** @brief  Name of the method used for parallel execution */
+#define PARALLEL_METHOD "RIOT threads"
 /** @brief  pthread is not used */
 #define USE_PTHREAD     0
 /** @brief  fork is not used */
