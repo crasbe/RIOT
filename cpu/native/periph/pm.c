@@ -53,7 +53,7 @@ static void _native_sleep(void)
     if (pthread_sigmask(SIG_SETMASK, &all, &prev) != 0) {
         errx(EXIT_FAILURE, "_native_sleep: pthread_sigmask");
     }
-    if (!native_irq_is_pending()) {
+    if (!_native_work_pending()) {
         sigsuspend(&prev);
     }
     if (pthread_sigmask(SIG_SETMASK, &prev, NULL) != 0) {
@@ -62,7 +62,7 @@ static void _native_sleep(void)
 
     _native_pending_syscalls_down();
 
-    if (native_irq_is_pending()) {
+    if (_native_work_pending()) {
         _native_pending_syscalls_up();
         _native_syscall_leave();
     }

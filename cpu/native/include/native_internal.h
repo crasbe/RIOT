@@ -83,11 +83,24 @@ void native_cpu_init(void);
  * @{
  */
 
+#if IS_USED(MODULE_CORE_SMP) && !defined(DOXYGEN)
+extern volatile bool _native_interrupts_enabled_core[SMP_CORE_NUMOF];
+#  define _native_interrupts_enabled (_native_interrupts_enabled_core[smp_arch_core_id()])
+#else
 /**
  * @brief A boolean variable indicating whether interrupts are currently permissible
  * @private
+ *
+ * With `core_smp`, this is kept per core.
  */
 extern volatile bool _native_interrupts_enabled;
+#endif
+
+/**
+ * @brief Signal telling the CPU owner to look for pending signals, also used as
+ *        inter-processor interrupt
+ */
+#define NATIVE_SIG_NOTIFY SIGUSR2
 
 /**
  * @brief Signal set during "IRQs enabled"
@@ -116,6 +129,43 @@ bool native_irq_is_pending(void);
  * @param[in] sig   Signal number of the interrupt
  */
 void native_irq_pend(int sig);
+
+/**
+ * @brief Check if another core requested a context switch on this core
+ * @private
+ *
+ * Always false without `core_smp`.
+ */
+static inline bool _native_switch_pending(void)
+{
+#if IS_USED(MODULE_CORE_SMP)
+    return sched_context_switch_requested();
+#else
+    return false;
+#endif
+}
+
+/**
+ * @brief Check if the core of the calling host thread handles interrupts
+ * @private
+ */
+static inline bool _native_handles_irqs(void)
+{
+#if IS_USED(MODULE_CORE_SMP)
+    return smp_arch_core_id() == 0;
+#else
+    return true;
+#endif
+}
+
+/**
+ * @brief Check if @ref _native_isr_run has something to do on this core
+ * @private
+ */
+static inline bool _native_work_pending(void)
+{
+    return (_native_handles_irqs() && native_irq_is_pending()) || _native_switch_pending();
+}
 
 /**
  * @brief Registers signal handlers for the native CPU
@@ -171,10 +221,6 @@ extern __thread volatile int _native_pending_syscalls;
 #endif
 
 #ifdef __APPLE__
-/**
- * @brief Signal telling the CPU owner to look for pending signals
- */
-#define NATIVE_SIG_NOTIFY SIGUSR2
 
 /**
  * @brief Let the CPU owner handle the pending signals, if called by another
@@ -238,10 +284,17 @@ void _native_init_syscalls(void);
  * @{
  */
 
+#if IS_USED(MODULE_CORE_SMP) && !defined(DOXYGEN)
+extern volatile int _native_in_isr_core[SMP_CORE_NUMOF];
+#  define _native_in_isr (_native_in_isr_core[smp_arch_core_id()])
+#else
 /**
  * @brief A boolean variable indicating whether program execution currently takes place in an ISR context
+ *
+ * With `core_smp`, this is kept per core.
  */
 extern volatile int _native_in_isr;
+#endif
 
 /**
  * @brief Checks whether the calling host thread backs the active RIOT thread

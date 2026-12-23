@@ -42,6 +42,8 @@ typedef struct {
     unsigned host_calls;            /**< host thread management calls in progress */
     void *self;                     /**< native thread, NULL for the main host thread */
     bool exited;                    /**< only running host libc exit code */
+    unsigned core;                  /**< emulated core */
+    struct _thread *riot_thread;    /**< RIOT thread backed by the host thread */
 } native_tls_t;
 
 /**

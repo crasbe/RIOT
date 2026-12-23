@@ -94,6 +94,9 @@ typedef struct {
 #ifdef NATIVE_TLS_COMPAT
     native_tls_t tls;               /**< replacement for thread local variables */
 #endif
+#if IS_USED(MODULE_CORE_SMP)
+    unsigned start_core;            /**< core the host thread starts on */
+#endif
 } native_thread_t;
 
 /**
@@ -112,10 +115,18 @@ static int (*real_pthread_attr_init)(pthread_attr_t *attr);
 static int (*real_pthread_attr_setstack)(pthread_attr_t *attr, void *stackaddr,
                                          size_t stacksize);
 static int (*real_pthread_attr_destroy)(pthread_attr_t *attr);
-#ifdef __APPLE__
+#if defined(__APPLE__) || IS_USED(MODULE_CORE_SMP)
 static int (*real_pthread_kill)(pthread_t thread, int sig);
 #endif
+#if IS_USED(MODULE_CORE_SMP)
+static int (*real_sched_yield)(void);
+#endif
 /** @} */
+
+#if IS_USED(MODULE_CORE_SMP) && !defined(NATIVE_TLS_COMPAT)
+__thread unsigned _native_core;
+__thread struct _thread *_native_riot_thread;
+#endif
 
 /**
  * @brief   Host thread of the calling host thread, NULL for the main host thread
@@ -166,7 +177,7 @@ void _native_notify_cpu_owner(void)
     /* There is no owner before the first thread runs. Don't wait for the main
      * host thread to accept signals: other host threads may do so earlier. */
     pthread_t owner = _cpu_owner;
-    if ((owner != NULL) && !_native_is_cpu_owner()) {
+    if ((owner != NULL) && !(_native_handles_irqs() && _native_is_cpu_owner())) {
         real_pthread_kill(owner, NATIVE_SIG_NOTIFY);
     }
 }
@@ -221,6 +232,17 @@ static __thread bool _exited;
 #else
 #  define _exited (_native_tls()->exited)
 #endif
+
+/* The thread the scheduler selected for the core of the calling host thread.
+ * Unlike thread_get_active(), this changes when the scheduler switches. */
+static inline thread_t *_core_active(void)
+{
+#if IS_USED(MODULE_CORE_SMP)
+    return (thread_t *)sched_active_thread[_native_core];
+#else
+    return thread_get_active();
+#endif
+}
 
 static inline native_thread_t *_native_thread(thread_t *thread)
 {
@@ -282,11 +304,21 @@ static void _start(native_thread_t *next)
 
     _native_pending_syscalls_up();
     _host_calls++;
+#if IS_USED(MODULE_CORE_SMP)
+    next->start_core = _native_core;
+#endif
     real_pthread_attr_init(&attr);
     res = real_pthread_attr_setstack(&attr, next->stack, next->stack_size);
     if (res == 0) {
         res = real_pthread_create(&pthread, &attr, _thread_entry, next);
     }
+#if IS_USED(MODULE_CORE_SMP)
+    /* also set by the thread itself, but other cores might need it for
+     * smp_arch_core_notify() before the thread got to run */
+    if (res == 0) {
+        next->pthread = pthread;
+    }
+#endif
     real_pthread_attr_destroy(&attr);
     _host_calls--;
     _native_pending_syscalls_down();
@@ -299,7 +331,12 @@ static void _start(native_thread_t *next)
 /* Hand the CPU over to @p next. Must be called with all signals masked. */
 static void _schedule(native_thread_t *next)
 {
+#if IS_USED(MODULE_CORE_SMP)
+    /* pass on the core to the next thread */
+    char token = _native_core;
+#else
     char token = 0;
+#endif
 
     if (!next->started) {
         _start(next);
@@ -349,9 +386,15 @@ static void _wait_for_cpu(native_thread_t *self)
         err(EXIT_FAILURE, "native: failed to wait for CPU");
     }
 
+#if IS_USED(MODULE_CORE_SMP)
+    /* the thread might resume on a different core */
+    _native_core = (unsigned char)token;
+#endif
 #ifdef __APPLE__
-    _cpu_owner = self->pthread;
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (_native_handles_irqs()) {
+        _cpu_owner = self->pthread;
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    }
 #endif
 
     _reap_zombie();
@@ -364,13 +407,13 @@ bool _native_host_internal(void)
 
 bool _native_is_cpu_owner(void)
 {
-    thread_t *active = thread_get_active();
+    thread_t *active = _core_active();
     return _self && active && (_native_thread(active) == _self);
 }
 
 void _native_switch_to_active(void)
 {
-    native_thread_t *next = _native_thread(thread_get_active());
+    native_thread_t *next = _native_thread(_core_active());
 
     if (next == _self) {
         return;
@@ -405,7 +448,8 @@ void native_breakpoint(void)
 void cpu_switch_context_exit(void)
 {
 # ifdef NATIVE_AUTO_EXIT
-    if (sched_num_threads <= 1) {
+    /* only the idle thread(s) left */
+    if (sched_num_threads <= (int)SMP_CORE_NUMOF) {
         extern unsigned _native_retval;
         DEBUG_CPU("cpu_switch_context_exit: last task has ended. exiting.\n");
         real_exit(_native_retval);
@@ -420,7 +464,7 @@ void cpu_switch_context_exit(void)
         sched_run();
     }
 
-    native_thread_t *next = _native_thread(thread_get_active());
+    native_thread_t *next = _native_thread(_core_active());
 
     if (_self == NULL) {
         /* called by kernel_init() on the main host thread: start the first
@@ -428,12 +472,14 @@ void cpu_switch_context_exit(void)
         DEBUG_CPU("cpu_switch_context_exit: starting first thread\n");
         _schedule(next);
 #ifdef __APPLE__
-        while (_cpu_owner == NULL) {
-            /* the first thread is just starting */
-            struct timeval interval = { .tv_usec = 1000 };
-            real_select(0, NULL, NULL, NULL, &interval);
+        if (_native_handles_irqs()) {
+            while (_cpu_owner == NULL) {
+                /* the first thread is just starting */
+                struct timeval interval = { .tv_usec = 1000 };
+                real_select(0, NULL, NULL, NULL, &interval);
+            }
+            _receive_signals();
         }
-        _receive_signals();
 #endif
         while (1) {
             pause();
@@ -456,7 +502,7 @@ void cpu_switch_context_exit(void)
 
 void thread_yield_higher(void)
 {
-    sched_context_switch_request = 1;
+    sched_request_context_switch();
 
     if ((_native_in_isr == 0) && _native_interrupts_enabled && _native_is_cpu_owner()) {
         DEBUG_CPU("yielding higher priority thread\n");
@@ -477,8 +523,11 @@ void native_cpu_init(void)
         { (void **)&real_pthread_attr_init, "pthread_attr_init" },
         { (void **)&real_pthread_attr_setstack, "pthread_attr_setstack" },
         { (void **)&real_pthread_attr_destroy, "pthread_attr_destroy" },
-#ifdef __APPLE__
+#if defined(__APPLE__) || IS_USED(MODULE_CORE_SMP)
         { (void **)&real_pthread_kill, "pthread_kill" },
+#endif
+#if IS_USED(MODULE_CORE_SMP)
+        { (void **)&real_sched_yield, "sched_yield" },
 #endif
     };
 
@@ -542,9 +591,15 @@ static void *_thread_entry(void *arg)
     /* the host thread starts out as CPU owner */
     self->pthread = real_pthread_self();
     _self = self;
+#if IS_USED(MODULE_CORE_SMP)
+    _native_core = self->start_core;
+    _native_riot_thread = _core_active();
+#endif
 #ifdef __APPLE__
-    _cpu_owner = self->pthread;
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (_native_handles_irqs()) {
+        _cpu_owner = self->pthread;
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    }
 #endif
 
     _reap_zombie();
@@ -598,3 +653,66 @@ char *thread_stack_init(thread_task_func_t task_func, void *arg, void *stack_sta
 
     return (char *)ctx;
 }
+
+#if IS_USED(MODULE_CORE_SMP)
+void _native_smp_relax(void)
+{
+    real_sched_yield();
+}
+
+/* Host thread booting a secondary core. Like the main host thread for core 0,
+ * it starts the first thread on its core and then sleeps forever. */
+static void *_core_entry(void *arg)
+{
+#ifdef NATIVE_TLS_COMPAT
+    static native_tls_t tls[SMP_CORE_NUMOF];
+    _native_tls_set(&tls[(uintptr_t)arg]);
+#endif
+    _native_core = (uintptr_t)arg;
+    kernel_init_secondary(_native_core);
+    return NULL;
+}
+
+void smp_arch_core_start(unsigned core)
+{
+    pthread_t pthread;
+    sigset_t old;
+    int res;
+
+    /* the new host thread inherits the signal mask, it must not handle
+     * any signals before it runs a RIOT thread */
+    _block_all_signals(&old);
+    _native_pending_syscalls_up();
+    _host_calls++;
+    res = real_pthread_create(&pthread, NULL, _core_entry, (void *)(uintptr_t)core);
+    _host_calls--;
+    _native_pending_syscalls_down();
+    if (pthread_sigmask(SIG_SETMASK, &old, NULL) != 0) {
+        errx(EXIT_FAILURE, "native: pthread_sigmask() failed");
+    }
+
+    if (res != 0) {
+        errx(EXIT_FAILURE, "native: failed to start core %u: %s", core, strerror(res));
+    }
+}
+
+void smp_arch_core_notify(unsigned core)
+{
+    thread_t *active = (thread_t *)sched_active_thread[core];
+
+    /* without an active thread, the core is about to run the scheduler */
+    if (!active) {
+        return;
+    }
+
+    native_thread_t *target = _native_thread(active);
+    if (!target->started) {
+        return;
+    }
+
+    int res = real_pthread_kill(target->pthread, NATIVE_SIG_IPI);
+    if (res != 0) {
+        DEBUG_CPU("smp_arch_core_notify: pthread_kill() failed with %d\n", res);
+    }
+}
+#endif
